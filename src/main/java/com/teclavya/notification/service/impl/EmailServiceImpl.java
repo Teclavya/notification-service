@@ -26,13 +26,13 @@ public class EmailServiceImpl implements EmailService {
 
     public EmailServiceImpl(
             Optional<JavaMailSender> mailSender,
-            @Value("${spring.mail.username:noreply@teclavya.com}") String fromAddress,
+            @Value("${spring.mail.username:no-reply@teclavya.com}") String fromAddress,
             @Value("${notification.email.force-log-only:false}") boolean forceLogOnly,
             Environment environment) {
         this.mailSender = mailSender;
         this.forceLogOnly = forceLogOnly || Arrays.asList(environment.getActiveProfiles()).contains("dev");
         this.fromAddress = (fromAddress == null || fromAddress.isBlank())
-                ? "noreply@teclavya.com"
+                ? "no-reply@teclavya.com"
                 : fromAddress;
     }
 
@@ -43,7 +43,12 @@ public class EmailServiceImpl implements EmailService {
 
     @Override
     public void sendEmail(String to, String subject, String htmlBody) {
-        sendEmailWithAttachment(to, subject, htmlBody, null, null, null);
+        sendEmailInternal(to, subject, htmlBody, null, null, null, null);
+    }
+
+    @Override
+    public void sendEmail(String to, String subject, String htmlBody, String replyTo) {
+        sendEmailInternal(to, subject, htmlBody, replyTo, null, null, null);
     }
 
     @Override
@@ -51,6 +56,17 @@ public class EmailServiceImpl implements EmailService {
             String to,
             String subject,
             String htmlBody,
+            String attachmentFilename,
+            String attachmentContentType,
+            byte[] attachmentBytes) {
+        sendEmailInternal(to, subject, htmlBody, null, attachmentFilename, attachmentContentType, attachmentBytes);
+    }
+
+    private void sendEmailInternal(
+            String to,
+            String subject,
+            String htmlBody,
+            String replyTo,
             String attachmentFilename,
             String attachmentContentType,
             byte[] attachmentBytes) {
@@ -67,7 +83,10 @@ public class EmailServiceImpl implements EmailService {
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
             helper.setFrom(fromAddress);
             helper.setTo(to);
-            helper.setSubject(subject);
+            helper.setSubject(subject != null ? subject.replaceAll("[\\r\\n]+", " ") : "");
+            if (replyTo != null && !replyTo.isBlank()) {
+                helper.setReplyTo(replyTo.replaceAll("[\\r\\n]+", "").trim());
+            }
             helper.setText(htmlBody, true);
             if (attachmentBytes != null && attachmentBytes.length > 0 && attachmentFilename != null) {
                 String contentType = (attachmentContentType != null && !attachmentContentType.isBlank())

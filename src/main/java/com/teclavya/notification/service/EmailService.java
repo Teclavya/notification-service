@@ -13,6 +13,13 @@ public interface EmailService {
     void sendEmail(String to, String subject, String htmlBody);
 
     /**
+     * Send an HTML email with an optional Reply-To header.
+     */
+    default void sendEmail(String to, String subject, String htmlBody, String replyTo) {
+        sendEmail(to, subject, htmlBody);
+    }
+
+    /**
      * Send an HTML email with an optional binary attachment (e.g. PDF invoice).
      */
     default void sendEmailWithAttachment(

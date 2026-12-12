@@ -6,6 +6,7 @@ import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -15,16 +16,6 @@ import org.springframework.stereotype.Service;
 import java.util.Arrays;
 import java.util.Optional;
 
-/**
- * EmailService implementation.
- *
- * <p>If {@link JavaMailSender} is absent (spring.mail.host not set), this service
- * operates in log-only mode: emails are printed to the log at WARN level instead
- * of being dispatched.  This is the dev / no-credentials fallback per design §BE-5.
- *
- * <p>If {@link JavaMailSender} is present, {@link MailException} propagates to the
- * caller so the controller can convert it to a 500 response.
- */
 @Service
 @Slf4j
 public class EmailServiceImpl implements EmailService {
@@ -40,17 +31,33 @@ public class EmailServiceImpl implements EmailService {
             Environment environment) {
         this.mailSender = mailSender;
         this.forceLogOnly = forceLogOnly || Arrays.asList(environment.getActiveProfiles()).contains("dev");
-        // Guard: if the configured value is blank (username not set), fall back to a safe default
         this.fromAddress = (fromAddress == null || fromAddress.isBlank())
                 ? "noreply@teclavya.com"
                 : fromAddress;
     }
 
     @Override
+    public boolean isLogOnlyMode() {
+        return forceLogOnly || mailSender.isEmpty();
+    }
+
+    @Override
     public void sendEmail(String to, String subject, String htmlBody) {
-        if (forceLogOnly || mailSender.isEmpty()) {
-            log.warn("[EMAIL LOG-ONLY] to='{}' subject='{}' — JavaMailSender not configured; "
-                    + "set spring.mail.host to enable outbound dispatch", to, subject);
+        sendEmailWithAttachment(to, subject, htmlBody, null, null, null);
+    }
+
+    @Override
+    public void sendEmailWithAttachment(
+            String to,
+            String subject,
+            String htmlBody,
+            String attachmentFilename,
+            String attachmentContentType,
+            byte[] attachmentBytes) {
+        String maskedTo = maskEmail(to);
+        if (isLogOnlyMode()) {
+            log.warn("[EMAIL LOG-ONLY] to='{}' subject='{}' hasAttachment={} — JavaMailSender not configured; "
+                    + "set spring.mail.host to enable outbound dispatch", maskedTo, subject, attachmentBytes != null);
             return;
         }
 
@@ -62,12 +69,29 @@ public class EmailServiceImpl implements EmailService {
             helper.setTo(to);
             helper.setSubject(subject);
             helper.setText(htmlBody, true);
+            if (attachmentBytes != null && attachmentBytes.length > 0 && attachmentFilename != null) {
+                String contentType = (attachmentContentType != null && !attachmentContentType.isBlank())
+                        ? attachmentContentType
+                        : "application/pdf";
+                helper.addAttachment(attachmentFilename, new ByteArrayResource(attachmentBytes), contentType);
+            }
             sender.send(message);
-            log.info("Email sent to '{}' with subject '{}'", to, subject);
+            log.info("Email sent to '{}' with subject '{}' hasAttachment={}",
+                    maskedTo, subject, attachmentBytes != null);
         } catch (MessagingException e) {
-            log.error("Failed to build MIME message to '{}': {}", to, e.getMessage());
+            log.error("Failed to build MIME message to '{}': {}", maskedTo, e.getMessage());
             throw new MailPreparationException("Failed to build MIME message", e);
         }
-        // MailException from sender.send() propagates to caller as-is
+    }
+
+    public static String maskEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return "***";
+        }
+        int at = email.indexOf('@');
+        if (at <= 1) {
+            return "***" + (at >= 0 ? email.substring(at) : "");
+        }
+        return email.charAt(0) + "***" + email.substring(at);
     }
 }

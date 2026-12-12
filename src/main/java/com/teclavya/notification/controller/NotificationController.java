@@ -66,32 +66,64 @@ public class NotificationController {
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @RequestBody @Valid SendEmailRequest request) {
 
-        if (internalServiceToken.isBlank() || !internalServiceToken.equals(token)) {
+        byte[] tokenBytes = token != null ? token.getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+        byte[] expectedBytes = internalServiceToken.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (internalServiceToken.isBlank() || !java.security.MessageDigest.isEqual(expectedBytes, tokenBytes)) {
             log.warn("Rejected /email request — invalid or missing X-Internal-Token");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
+        // SEC-03: Validate optional PDF attachment before rendering or persisting
+        byte[] attachmentBytes = null;
+        if (StringUtils.hasText(request.getAttachmentBase64())) {
+            String filename = request.getAttachmentFilename();
+            String contentType = request.getAttachmentContentType();
+            if (!StringUtils.hasText(filename) || !filename.matches("^[a-zA-Z0-9._-]{1,100}\\.pdf$")
+                    || !"application/pdf".equalsIgnoreCase(contentType)) {
+                log.warn("Rejected /email request — invalid attachment metadata");
+                return ResponseEntity.badRequest().<SendEmailResponse>build();
+            }
+            try {
+                attachmentBytes = java.util.Base64.getDecoder().decode(request.getAttachmentBase64());
+            } catch (IllegalArgumentException e) {
+                log.warn("Rejected /email request — invalid Base64 attachment");
+                return ResponseEntity.badRequest().<SendEmailResponse>build();
+            }
+            if (attachmentBytes.length > 524_288
+                    || attachmentBytes.length < 5
+                    || attachmentBytes[0] != '%' || attachmentBytes[1] != 'P'
+                    || attachmentBytes[2] != 'D' || attachmentBytes[3] != 'F' || attachmentBytes[4] != '-') {
+                log.warn("Rejected /email request — attachment failed PDF magic-byte or size check");
+                return ResponseEntity.badRequest().<SendEmailResponse>build();
+            }
+        }
+
+        String maskedTo = com.teclavya.notification.service.impl.EmailServiceImpl.maskEmail(request.getTo());
         String idempotencyKey = request.getIdempotencyKey();
+        EmailSendEvent existingEvent = null;
         if (StringUtils.hasText(idempotencyKey)) {
             Optional<EmailSendEvent> existing = emailSendAuditService.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
                 EmailSendEvent ev = existing.get();
                 if ("SENT".equals(ev.getStatus())) {
-                    log.info("email_idempotency_hit key='{}' to='{}' status=SENT", idempotencyKey, request.getTo());
+                    log.info("email_idempotency_hit key='{}' to='{}' status=SENT", idempotencyKey, maskedTo);
                     return ResponseEntity.status(HttpStatus.ACCEPTED)
                             .body(SendEmailResponse.builder().status("SENT").idempotencyHit(true).build());
                 } else if ("SUPPRESSED".equals(ev.getStatus())) {
-                    log.info("email_idempotency_hit key='{}' to='{}' status=SUPPRESSED", idempotencyKey, request.getTo());
+                    log.info("email_idempotency_hit key='{}' to='{}' status=SUPPRESSED", idempotencyKey, maskedTo);
                     return ResponseEntity.status(HttpStatus.OK)
                             .body(SendEmailResponse.builder().status("SUPPRESSED").idempotencyHit(true).build());
                 }
+                existingEvent = ev;
             }
         }
 
         if (suppressionService.isSuppressed(request.getTo())) {
             log.info("email_suppressed to='{}' subject='{}' — blocked by active suppression",
-                    request.getTo(), request.getSubject());
-            emailSendAuditService.recordSuppressed(request.getTo(), request.getSubject(), request.getTemplateId(), idempotencyKey);
+                    maskedTo, request.getSubject());
+            if (existingEvent == null) {
+                emailSendAuditService.recordSuppressed(request.getTo(), request.getSubject(), request.getTemplateId(), idempotencyKey);
+            }
             return ResponseEntity.status(HttpStatus.OK)
                     .body(SendEmailResponse.builder().status("SUPPRESSED").build());
         }
@@ -108,24 +140,37 @@ public class NotificationController {
             return ResponseEntity.badRequest().<SendEmailResponse>build();
         }
 
-        EmailSendEvent sendEvent = emailSendAuditService.recordPending(
-                request.getTo(), request.getSubject(), templateId, idempotencyKey);
+        EmailSendEvent sendEvent;
+        if (existingEvent != null) {
+            emailSendAuditService.incrementAttempt(existingEvent);
+            sendEvent = existingEvent;
+        } else {
+            sendEvent = emailSendAuditService.recordPending(
+                    request.getTo(), request.getSubject(), templateId, idempotencyKey);
+        }
 
         try {
-            emailService.sendEmail(request.getTo(), request.getSubject(), htmlBody);
+            if (attachmentBytes != null) {
+                emailService.sendEmailWithAttachment(
+                        request.getTo(), request.getSubject(), htmlBody,
+                        request.getAttachmentFilename(), request.getAttachmentContentType(), attachmentBytes);
+            } else {
+                emailService.sendEmail(request.getTo(), request.getSubject(), htmlBody);
+            }
             emailSendAuditService.recordSent(sendEvent, null);
         } catch (MailException e) {
-            log.error("Failed to send email to '{}': {}", request.getTo(), e.getMessage());
+            log.error("Failed to send email to '{}': {}", maskedTo, e.getMessage());
             emailSendAuditService.recordFailed(sendEvent, e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).<SendEmailResponse>build();
         } catch (Exception e) {
-            log.error("Unexpected error sending email to '{}': {}", request.getTo(), e.getMessage());
+            log.error("Unexpected error sending email to '{}': {}", maskedTo, e.getMessage());
             emailSendAuditService.recordFailed(sendEvent, e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).<SendEmailResponse>build();
         }
 
+        String finalStatus = emailService.isLogOnlyMode() ? "LOG_ONLY" : "SENT";
         return ResponseEntity.status(HttpStatus.ACCEPTED)
-                .body(SendEmailResponse.builder().status("SENT").build());
+                .body(SendEmailResponse.builder().status(finalStatus).build());
     }
 
     @PostMapping("/send")

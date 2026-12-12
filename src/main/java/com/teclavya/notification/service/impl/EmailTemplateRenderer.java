@@ -61,8 +61,10 @@ public class EmailTemplateRenderer {
         if (raw == null) {
             return "";
         }
-        // ARCH-P3-01: adminserv weekly_at_risk_digest passes pre-rendered HTML table in {body}
-        if ("weekly_at_risk_digest".equals(templateId) && "body".equals(key)) {
+        // ARCH-P3-01: adminserv weekly_at_risk_digest passes pre-rendered HTML table in {body};
+        // PublicEnquiryService already HTML-escapes contact-enquiry params before calling render().
+        if (("weekly_at_risk_digest".equals(templateId) && "body".equals(key))
+                || "contact-enquiry".equals(templateId)) {
             return raw;
         }
         if (key.endsWith("Url") || key.endsWith("URL")) {

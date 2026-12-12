@@ -53,7 +53,8 @@ public class EmailSendAuditService {
         event.setSentAt(LocalDateTime.now());
         sendEventRepository.save(event);
         log.info("email_sent to='{}' subject='{}' templateId='{}'",
-                event.getToEmail(), event.getSubject(), event.getTemplateId());
+                com.teclavya.notification.service.impl.EmailServiceImpl.maskEmail(event.getToEmail()),
+                event.getSubject(), event.getTemplateId());
     }
 
     @Transactional
@@ -65,7 +66,8 @@ public class EmailSendAuditService {
         event.setErrorDetail(errorDetail);
         sendEventRepository.save(event);
         log.error("email_send_failed to='{}' attempt={} error='{}'",
-                event.getToEmail(), event.getAttemptCount(), errorDetail);
+                com.teclavya.notification.service.impl.EmailServiceImpl.maskEmail(event.getToEmail()),
+                event.getAttemptCount(), errorDetail);
     }
 
     @Transactional

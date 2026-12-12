@@ -44,4 +44,14 @@ public class SendEmailRequest {
      * Optional caller-supplied idempotency key (prevents double-send on retry).
      */
     private String idempotencyKey;
+
+    /** Optional PDF attachment filename (e.g. Teclavya-Invoice-INV-001.pdf). */
+    private String attachmentFilename;
+
+    /** Optional attachment MIME type; when present must be application/pdf. */
+    private String attachmentContentType;
+
+    /** Optional Base64-encoded PDF attachment (max 699,052 chars = 512 KB raw). */
+    @jakarta.validation.constraints.Size(max = 699052, message = "Attachment exceeds 512 KB limit")
+    private String attachmentBase64;
 }

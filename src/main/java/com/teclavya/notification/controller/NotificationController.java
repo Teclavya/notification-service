@@ -73,6 +73,11 @@ public class NotificationController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
+        if (request.getSubject().contains("\r") || request.getSubject().contains("\n")) {
+            log.warn("Rejected /email request — CRLF in subject");
+            return ResponseEntity.badRequest().<SendEmailResponse>build();
+        }
+
         // SEC-03: Validate optional PDF attachment before rendering or persisting
         byte[] attachmentBytes = null;
         if (StringUtils.hasText(request.getAttachmentBase64())) {
@@ -113,6 +118,10 @@ public class NotificationController {
                     log.info("email_idempotency_hit key='{}' to='{}' status=SUPPRESSED", idempotencyKey, maskedTo);
                     return ResponseEntity.status(HttpStatus.OK)
                             .body(SendEmailResponse.builder().status("SUPPRESSED").idempotencyHit(true).build());
+                } else if ("PENDING".equals(ev.getStatus())) {
+                    log.info("email_idempotency_hit key='{}' to='{}' status=PENDING", idempotencyKey, maskedTo);
+                    return ResponseEntity.status(HttpStatus.ACCEPTED)
+                            .body(SendEmailResponse.builder().status("PENDING").idempotencyHit(true).build());
                 }
                 existingEvent = ev;
             }

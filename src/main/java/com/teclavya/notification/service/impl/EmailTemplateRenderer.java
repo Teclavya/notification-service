@@ -43,7 +43,7 @@ public class EmailTemplateRenderer {
                 String key = matcher.group(1);
                 if (params.containsKey(key)) {
                     String raw = params.get(key);
-                    String safe = sanitizeParam(key, raw);
+                    String safe = sanitizeParam(templateId, key, raw);
                     matcher.appendReplacement(sb, Matcher.quoteReplacement(safe));
                 } else {
                     matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
@@ -57,13 +57,17 @@ public class EmailTemplateRenderer {
         }
     }
 
-    private static String sanitizeParam(String key, String raw) {
+    private static String sanitizeParam(String templateId, String key, String raw) {
         if (raw == null) {
             return "";
         }
+        // ARCH-P3-01: adminserv weekly_at_risk_digest passes pre-rendered HTML table in {body}
+        if ("weekly_at_risk_digest".equals(templateId) && "body".equals(key)) {
+            return raw;
+        }
         if (key.endsWith("Url") || key.endsWith("URL")) {
             String trimmed = raw.trim();
-            if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+            if (!trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("https://")) {
                 return "#";
             }
         }

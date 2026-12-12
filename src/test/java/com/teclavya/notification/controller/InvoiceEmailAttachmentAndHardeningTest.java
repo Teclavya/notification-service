@@ -199,5 +199,10 @@ class InvoiceEmailAttachmentAndHardeningTest {
         ));
         assertThat(html).doesNotContain("<script>");
         assertThat(html).contains("&lt;script&gt;alert(1)&lt;/script&gt;");
+
+        String digest = renderer.render("weekly_at_risk_digest", Map.of(
+                "body", "<table><tr><td>At Risk</td></tr></table>"
+        ));
+        assertThat(digest).contains("<table><tr><td>At Risk</td></tr></table>");
     }
 }

@@ -1,0 +1,25 @@
+#!/bin/bash
+# pre-commit — Block direct commits onto protected branches (Refs Teclavya/teclavya-web#1647)
+set -uo pipefail
+
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+[ -n "$branch" ] || exit 0
+
+case "$branch" in
+  development|develop|release|stage|main|master|trunk)
+    if [ "${SDLC_ALLOW_PROTECTED:-0}" != "1" ]; then
+      echo "" >&2
+      echo "  [SDLC-GATE BLOCKED] Direct commit onto protected branch '$branch' is refused." >&2
+      echo "" >&2
+      echo "  Protected branches (development, release, stage, main, master) are updated" >&2
+      echo "  ONLY through an Owner-approved Pull Request." >&2
+      echo "" >&2
+      echo "    git switch -c feature/<name>     # move this work onto a feature branch" >&2
+      echo "    git commit ...                   # then open a PR with: gh pr create" >&2
+      echo "" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+exit 0

@@ -1,0 +1,38 @@
+#!/bin/bash
+# pre-push — Block direct pushes to protected branches (Refs Teclavya/teclavya-web#1647)
+set -uo pipefail
+
+remote_name="${1:-}"
+remote_url="${2:-}"
+payload="$(cat)"
+
+[ -n "$payload" ] || exit 0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "${remote_ref:-}" ] || continue
+  case "$remote_ref" in
+    refs/heads/development|refs/heads/develop|refs/heads/release|refs/heads/stage|refs/heads/main|refs/heads/master|refs/heads/trunk)
+      branch="${remote_ref#refs/heads/}"
+      if [ "${SDLC_ALLOW_PROTECTED:-0}" != "1" ]; then
+        echo "" >&2
+        echo "========================================================================" >&2
+        echo "  [SDLC-GATE BLOCKED] Direct push to protected branch '$branch' is refused!" >&2
+        echo "  Remote: ${remote_name} (${remote_url})" >&2
+        echo "========================================================================" >&2
+        echo "" >&2
+        echo "  Protected branches (development, release, stage, main, master) are written" >&2
+        echo "  ONLY through an Owner-approved Pull Request." >&2
+        echo "" >&2
+        echo "  To land your changes safely:" >&2
+        echo "    1. Push to a feature branch on your fork or origin:" >&2
+        echo "       git push -u origin feature/<name>" >&2
+        echo "    2. Open a Pull Request for Owner review:" >&2
+        echo "       gh pr create --base $branch --head feature/<name>" >&2
+        echo "" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done <<< "$payload"
+
+exit 0

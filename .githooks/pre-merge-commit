@@ -1,0 +1,22 @@
+#!/bin/bash
+# pre-merge-commit — Block local merges onto protected branches (Refs Teclavya/teclavya-web#1647)
+set -uo pipefail
+
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+[ -n "$branch" ] || exit 0
+
+case "$branch" in
+  development|develop|release|stage|main|master|trunk)
+    if [ "${SDLC_ALLOW_PROTECTED:-0}" != "1" ]; then
+      echo "" >&2
+      echo "  [SDLC-GATE BLOCKED] Local merge onto protected branch '$branch' is refused." >&2
+      echo "" >&2
+      echo "  Feature branches must reach '$branch' through a Pull Request, not a local 'git merge'." >&2
+      echo "    gh pr create --base $branch --head <your-branch>" >&2
+      echo "" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+exit 0
